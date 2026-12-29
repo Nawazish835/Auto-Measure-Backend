@@ -1,6 +1,8 @@
+import io
 import cv2
 import numpy as np
 import mediapipe as mp
+from PIL import Image, ImageOps
 
 mp_pose = mp.solutions.pose
 
@@ -12,11 +14,15 @@ REFERENCE_SIZES_CM = {
 
 
 def decode_image(image_bytes: bytes):
-    np_arr = np.frombuffer(image_bytes, np.uint8)
-    img = cv2.imdecode(np_arr, cv2.IMREAD_COLOR)
-    if img is None:
+    """Decode uploaded image bytes, apply mobile EXIF rotation, and return a BGR OpenCV image."""
+    try:
+        pil_img = Image.open(io.BytesIO(image_bytes))
+        pil_img = ImageOps.exif_transpose(pil_img)  # Fixes sideways mobile photos
+        pil_img = pil_img.convert("RGB")
+        rgb = np.array(pil_img)
+        return cv2.cvtColor(rgb, cv2.COLOR_RGB2BGR)
+    except Exception:
         raise ValueError("Invalid image file.")
-    return img
 
 
 def find_reference_px_per_cm(img, ref_type: str = "card"):
@@ -34,7 +40,6 @@ def find_reference_px_per_cm(img, ref_type: str = "card"):
     if not contours:
         return None, None
 
-    # Sort left-to-right; assume user places reference object on the left or clearly visible
     contours = sorted(contours, key=cv2.contourArea, reverse=True)
     ref_real_cm = REFERENCE_SIZES_CM.get(ref_type, 8.56)
 
@@ -88,7 +93,7 @@ def measure_person_height(image_bytes: bytes, ref_type: str = "card", camera_hei
         margin_cm = 3.0
     else:
         # Fallback estimate using standard ~170cm framing heuristic if no ref card found
-        # Assumes person fills ~75% of vertical frame at normal distance
+        # Assumes person fills ~78% of vertical frame at normal distance
         height_cm = (total_px_height / (h * 0.78)) * 170.0
         margin_cm = 8.0
 
